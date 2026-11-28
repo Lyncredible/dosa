@@ -23,7 +23,8 @@ type SCRIPTED
 key enter
 wait-size 320x200 600
 expect-rgb 0 0 000000
-key space
+press space
+release space
 tick 10
 expect-rgb 0 0 00aaaa
 expect-rgb 1 0 000000
@@ -188,6 +189,13 @@ impl Session {
                 }
             }
             ("hold", [name, ticks]) => self.press(parse_key(name)?, ticks.parse()?),
+            ("press" | "release", names) if !names.is_empty() => {
+                for name in names {
+                    let event = key_event(parse_key(name)?, command == "press");
+                    self.desktop.input(event);
+                }
+                self.ticks(2);
+            }
             ("type", _) => {
                 for character in rest.chars() {
                     self.press(
