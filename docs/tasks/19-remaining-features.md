@@ -16,6 +16,6 @@ Complete the remaining roadmap and verification requirements with focused implem
 | DPMI | Host services exercised by a reproducible protected-mode workload |
 | Snapshots | Versioned CPU payload and restore validation implemented. See [task 27](27-save-states.md) for device and mount state, file integrity, and desktop actions. |
 | Platforms | CI and native Windows/Linux/macOS desktop, input, resizing, fullscreen and mount verification |
-| Complete game test | Play through the local test game, record completion evidence privately, turn emulator failures into public synthetic regressions |
+| Complete game test | See [task 28](28-play-through.md) for Windows and Linux play-through acceptance. |
 
 VGA attribute palettes and graphics BIOS text are tracked in task 18. Batch files are implemented in PR #26, with further compatibility fixes driven by generated regressions.
