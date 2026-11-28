@@ -75,6 +75,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             for line in GENERATED_SCRIPT.lines() {
                 session.run_line(line)?;
             }
+            check_follow(&mut session)?;
         }
         Some(path) if std::env::var_os("DOSA_SCRIPT_FOLLOW").is_some() => {
             session.follow(&path)?;
@@ -88,6 +89,22 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
     println!("scripted session passed: {} commands", session.commands);
+    Ok(())
+}
+
+/// Check that follow mode waits for complete lines and keeps a failure until `quit`.
+fn check_follow(session: &mut Session) -> Result<(), Box<dyn Error>> {
+    let (mut consumed, mut failure, mut log) = (0, None, Vec::new());
+    let partial = "tick 1\nexpect-rgb 0 0";
+    assert!(!session.follow_complete_lines(partial, &mut consumed, &mut log, &mut failure)?);
+    assert_eq!(consumed, "tick 1\n".len(), "a partial command was consumed");
+    assert!(failure.is_none(), "a partial command ran");
+    let complete = "tick 1\nexpect-rgb 0 0 123456\nquit\n";
+    assert!(session.follow_complete_lines(complete, &mut consumed, &mut log, &mut failure)?);
+    assert!(
+        failure.is_some_and(|failure| failure.starts_with("expect-rgb 0 0 123456")),
+        "a failed follow command was not kept"
+    );
     Ok(())
 }
 
@@ -108,30 +125,50 @@ impl Session {
         }
     }
 
-    /// Run commands appended to `path`. The guest advances only through commands.
+    /// Run commands appended to `path` until `quit`. The guest advances only through commands.
+    /// Any failed command fails the session after `quit`, leaving the guest available until then.
     fn follow(&mut self, path: &Path) -> Result<(), Box<dyn Error>> {
         let mut log = File::create(self.out_dir.join("session.log"))?;
-        let mut done = 0;
+        let mut consumed = 0;
+        let mut failure = None;
         loop {
             let text = std::fs::read_to_string(path).unwrap_or_default();
-            let lines: Vec<&str> = text.lines().collect();
-            if lines.len() <= done {
-                // The guest stays paused between commands so each step is reproducible.
-                std::thread::sleep(Duration::from_millis(16));
-                continue;
+            if self.follow_complete_lines(&text, &mut consumed, &mut log, &mut failure)? {
+                return failure.map_or(Ok(()), |failure| Err(failure.into()));
             }
-            for line in &lines[done..] {
-                let result = self.run_line(line);
-                match &result {
-                    Ok(_) => writeln!(log, "ok {line}")?,
-                    Err(error) => writeln!(log, "error {line}: {error}")?,
-                }
-                if matches!(result, Ok(false)) {
-                    return Ok(());
-                }
-            }
-            done = lines.len();
+            std::thread::sleep(Duration::from_millis(16));
         }
+    }
+
+    /// Run the newline-terminated commands after byte `consumed` and leave a partial line
+    /// pending. Returns true after `quit`. Records the first failed command in `failure`.
+    fn follow_complete_lines(
+        &mut self,
+        text: &str,
+        consumed: &mut usize,
+        log: &mut impl Write,
+        failure: &mut Option<String>,
+    ) -> Result<bool, Box<dyn Error>> {
+        let Some(end) = text.get(*consumed..).and_then(|rest| rest.rfind('\n')) else {
+            return Ok(false);
+        };
+        let complete = &text[*consumed..=*consumed + end];
+        *consumed += end + 1;
+        for line in complete.lines() {
+            match self.run_line(line) {
+                Ok(running) => {
+                    writeln!(log, "ok {line}")?;
+                    if !running {
+                        return Ok(true);
+                    }
+                }
+                Err(error) => {
+                    writeln!(log, "error {line}: {error}")?;
+                    failure.get_or_insert_with(|| format!("{line}: {error}"));
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// Run one command. Returns false for `quit`.
