@@ -7,6 +7,7 @@ Run a DOS guest in the live desktop window, follow its visual response to input,
 - `desktop-gpu` mounts a ZIP and displays a guest's VGA frames.
 - `desktop-input` sends Enter and Escape and observes distinct guest states.
 - `desktop-controls` uses the actual desktop menu and keyboard.
+- `scripted-session` drives the desktop app without a window with keys, mouse clicks, pixel checks, and PNG frames.
 
 ## How to get to it (user POV)
 
@@ -32,6 +33,7 @@ try {
 ```
 
 - **ZIP copy and scaling.** For the affected feature, rerun the block with `DOSA_SMOKE_SESSION=1` or `DOSA_SMOKE_INTEGER_SCALING=1` in that shell. Retain each run's logs under a distinct name and record its flags.
+- **Scripted input and mouse.** For guest keyboard, mouse, or frame changes, run `cargo test --test scripted_session --locked` with `DOSA_SCRIPT_GENERATED=1` in a disposable shell. Require `scripted session passed: 15 commands` in stdout. It needs no GPU. Use `DOSA_SCRIPT`, `DOSA_SCRIPT_ARCHIVE`, and `DOSA_SCRIPT_OUT` for a private script against authorized local media, and keep that script and its frames out of the repository.
 - **Native controls.** Launch `& $dosa --mount "C=$media"`. At `C:\>` press F10, open **View**, and select the 80-column, 43-row preset. Close the menu and check that the viewport displays the taller text grid. Open the menu again to confirm the selected preset. For a reset regression, run a guest, select **Reset guest**, and verify return to the prompt and `DIR` visibility on the original mounted drive. Capture the target window before and after each action.
 
 ## Gotchas

@@ -129,7 +129,7 @@ The desktop speed presets allow 10,000, 50,000, 100,000, or 250,000 guest instru
 
 ## Compatibility and verification
 
-Windows is the first desktop target and has been tested with Vulkan and Direct3D 12. The Linux workspace suite and WSLg Vulkan window smoke passed on Ubuntu 24.04. The workspace type-checks for Apple Silicon macOS. Additional desktop coverage is tracked in the [task list](TASKS.md).
+Windows is the first desktop target and has been tested with Vulkan and Direct3D 12. The Linux workspace suite and native Wayland GPU window smoke passed on Ubuntu 26.04 with AMD and Intel GPUs, and on Ubuntu 24.04 under WSLg. Linux builds need the ALSA development package, such as `libasound2-dev`. The workspace type-checks for Apple Silicon macOS. Additional desktop coverage is tracked in the [task list](TASKS.md).
 
 The built-in DOS services provide a subset of DOS and BIOS behavior. Compatibility depends on each program's CPU, video, file system, sound, and peripheral requirements.
 
@@ -144,5 +144,7 @@ cargo clippy --workspace --all-targets --locked
 See [TASKS.md](TASKS.md) for the architecture and work in progress.
 
 Set `DOSA_SMOKE_GENERATED=1` and run `cargo test --test desktop_smoke --locked` to exercise a live window. The test builds a temporary ZIP with a DOS program that updates VGA graphics after Enter and again after Escape. To use your own ZIP, set `DOSA_SMOKE_ARCHIVE`, `DOSA_SMOKE_PROGRAM`, and optionally a key sequence such as `DOSA_SMOKE_KEYS=enter,escape` or a count in `DOSA_SMOKE_ENTER_COUNT`. Set `DOSA_SMOKE_SESSION=1` to exercise the writable ZIP copy. The test mounts the ZIP through the application menu action and checks graphics updates in the GPU event loop.
+
+Set `DOSA_SCRIPT_GENERATED=1` and run `cargo test --test scripted_session --locked` to drive the desktop app without a window. The generated script types keys, clicks the guest mouse, and checks VGA pixels. To script your own ZIP, set `DOSA_SCRIPT` to a command file, `DOSA_SCRIPT_ARCHIVE` to the ZIP, and `DOSA_SCRIPT_OUT` to a screenshot directory. The ZIP is mounted on C: as a writable session copy. Commands are `tick N`, `key NAME...`, `hold NAME TICKS`, `type TEXT`, `move X Y`, `down|up|click l|r|m`, `shot NAME`, `wait-size WxH TICKS`, `expect-rgb X Y RRGGBB`, and `quit`. Mouse coordinates are guest frame pixels. Set `DOSA_SCRIPT_FOLLOW=1` to keep reading appended commands until `quit`, which lets a tester play interactively from screenshots.
 
 For an animated final prompt, use `DOSA_SMOKE_FINAL_INPUT_DELAY_MS` to schedule the final key relative to the previous input. Use `DOSA_SMOKE_FINAL_MIN_COLORS` to require a minimum number of distinct colors in the resulting scene.
