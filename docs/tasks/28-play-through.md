@@ -2,8 +2,8 @@
 
 | Platform | Owner | Coordination | Status |
 | --- | --- | --- | --- |
-| Windows | Windows worker | [Issue #163](https://github.com/Lyncredible/dosa/issues/163) | Reached campaign selection and the in-game manual prompt. Ending and native input pending. |
-| Linux | Linux worker | [Issue #162](https://github.com/Lyncredible/dosa/issues/162) | Reached gameplay through scripted input. Ending and native input pending. |
+| Windows | Windows worker | [Issue #163](https://github.com/Lyncredible/dosa/issues/163) | Verified opening-stage combat, score progression, and mid-stage restore in the Direct3D 12 event loop. Reached a later stage through the level selector and returned to DOS from the main menu in a separate run. Full campaign, post-ending exit, and native desktop input pending. |
+| Linux | Linux worker | [Issue #162](https://github.com/Lyncredible/dosa/issues/162) | Verified opening-stage gameplay, final-stage launch through the level selector, and mid-stage restore through scripted input on Ubuntu. Generated GPU smoke passed on native Wayland with Vulkan. The supplied archive passed a separate WSLg GPU smoke. Full campaign, post-ending exit, and native desktop input pending. |
 
 - Build the revision under test and run the [verification baseline](../../.agents/skills/verify-dosa/SKILL.md). Use the caller-supplied archive option in the desktop smoke harness to exercise archive mounting, graphics, and input.
 - Launch Dosa through its normal desktop entry point. Mount the archive through the platform picker and play from its initial screen through the ending with the host keyboard and mouse. Return to the DOS prompt after the ending and close Dosa normally.
