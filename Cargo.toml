@@ -28,3 +28,7 @@ zip = { version = "9.8.1", default-features = false, features = ["deflate-flate2
 [[test]]
 name = "desktop_smoke"
 harness = false
+
+[[test]]
+name = "scripted_session"
+harness = false
