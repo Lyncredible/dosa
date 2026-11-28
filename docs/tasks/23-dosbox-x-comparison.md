@@ -1,4 +1,4 @@
-# 23 · DOSBox-X feature comparison
+# 23 · DOSBox family feature comparison
 
 Dosa already has drive mounting, CPU and speed menus, TOML launch profiles, fullscreen, guest screenshots, and seamless mouse input. DOSBox-X's menus cover additional launch, input, storage, audio, and capture workflows. [DOSBox-X menus](https://dosbox-x.com/wiki/DOSBox%E2%80%90X%E2%80%99s-Drop%E2%80%90Down-Menus)
 
@@ -13,6 +13,14 @@ Dosa already has drive mounting, CPU and speed menus, TOML launch profiles, full
 | Display scaling | Implemented. View selects aspect-corrected fit or whole-pixel scaling with a fit fallback. The pointer uses the last presented viewport. Tests cover high-DPI geometry, mouse edges, and small surfaces. |
 
 The DOSBox-X menu and clipboard guides document these workflows. [Menus](https://dosbox-x.com/wiki/DOSBox%E2%80%90X%E2%80%99s-Drop%E2%80%90Down-Menus) [Clipboard guide](https://dosbox-x.com/wiki/Guide%3AClipboard-support-in-DOSBox%E2%80%90X) [Scaling options](https://dosbox-x.com/wiki/DOSBox%E2%80%90X%E2%80%99s-Feature-Highlights)
+
+## Follow-up candidates
+
+| Feature | First increment and verification |
+| --- | --- |
+| Per-program CPU pacing | Build on [the CPU speed controls](11-cpu-controls.md) with a bounded instruction budget in the launch profile and visible in-session adjustments. Measure guest progress against a generated timer workload and verify pause, resume, and window responsiveness on Windows and Linux. Classic DOSBox documents fixed and automatic cycle settings with live adjustment. [DOSBox manual](https://www.dosbox.com/DOSBoxManual.html) |
+| Per-program key and controller mapping | Save an opt-in map in the launch profile, starting with keyboard actions and controller buttons. Test a guest’s make and break events and held-input release on focus loss. DOSBox and DOSBox Staging expose key mappers. [DOSBox manual](https://www.dosbox.com/DOSBoxManual.html) [DOSBox Staging key mapper](https://www.dosbox-staging.org/0.83/manual/input/keymapper/) |
+| Optional CRT display preset | Add a GPU display preset alongside the existing fit and integer scaling controls. Check aspect ratio and pointer coordinates at several window sizes and confirm that guest-frame screenshots retain their original pixels. DOSBox Staging documents GPU presets including adaptive CRT rendering. [DOSBox Staging shaders](https://www.dosbox-staging.org/0.83/manual/graphics/rendering/shaders/) |
 
 ## Compatibility and preservation
 
