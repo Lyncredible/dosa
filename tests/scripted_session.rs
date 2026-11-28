@@ -5,7 +5,8 @@
 //! `DOSA_SCRIPT_GENERATED=1` to run a built-in script against a generated archive, or set
 //! `DOSA_SCRIPT` to a script file and optionally `DOSA_SCRIPT_ARCHIVE` to a ZIP mounted as a
 //! session copy on C:. `DOSA_SCRIPT_OUT` selects the screenshot directory.
-//! `DOSA_SCRIPT_FOLLOW=1` keeps reading lines appended to the script until `quit`.
+//! `DOSA_SCRIPT_FOLLOW=1` keeps reading lines appended to the script until `quit`. The guest
+//! advances only through commands, so a tester can inspect frames between steps.
 
 use std::error::Error;
 use std::fs::File;
@@ -15,7 +16,7 @@ use std::time::Duration;
 
 use dosa::display::Desktop;
 use dosa::shell::Shell;
-use dosa_desktop::{App, Input, Key, MenuAction, MountKind, PointerEvent};
+use dosa_desktop::{App, Input, Key, MenuAction, MountKind, PointerEvent, Speed};
 
 const GENERATED_SCRIPT: &str = "\
 type SCRIPTED
@@ -107,7 +108,7 @@ impl Session {
         }
     }
 
-    /// Run commands appended to `path`, ticking in real time while it has no new lines.
+    /// Run commands appended to `path`. The guest advances only through commands.
     fn follow(&mut self, path: &Path) -> Result<(), Box<dyn Error>> {
         let mut log = File::create(self.out_dir.join("session.log"))?;
         let mut done = 0;
@@ -115,7 +116,7 @@ impl Session {
             let text = std::fs::read_to_string(path).unwrap_or_default();
             let lines: Vec<&str> = text.lines().collect();
             if lines.len() <= done {
-                self.desktop.tick();
+                // The guest stays paused between commands so each step is reproducible.
                 std::thread::sleep(Duration::from_millis(16));
                 continue;
             }
@@ -152,7 +153,13 @@ impl Session {
             ("hold", [name, ticks]) => self.press(parse_key(name)?, ticks.parse()?),
             ("type", _) => {
                 for character in rest.chars() {
-                    self.press(Key::Character(character), 2);
+                    self.press(
+                        (
+                            Key::Character(character),
+                            scan_code(Key::Character(character)),
+                        ),
+                        2,
+                    );
                 }
             }
             ("move", [x, y]) => {
@@ -207,6 +214,33 @@ impl Session {
                     );
                 }
             }
+            ("save" | "load", [name]) => {
+                let path = self.out_dir.join(format!("{name}.state"));
+                self.desktop.menu_action(if command == "save" {
+                    MenuAction::SaveGuestState(path)
+                } else {
+                    MenuAction::LoadGuestState(path)
+                });
+                let expected = if command == "save" {
+                    "State saved"
+                } else {
+                    "State loaded"
+                };
+                let status = self.desktop.menu().status;
+                if status != expected {
+                    return Err(format!("{command} {name}: {status}").into());
+                }
+            }
+            ("speed", [name]) => {
+                let speed = match *name {
+                    "slow" => Speed::Slow,
+                    "normal" => Speed::Normal,
+                    "fast" => Speed::Fast,
+                    "maximum" => Speed::Maximum,
+                    _ => return Err(format!("unknown speed {name:?}").into()),
+                };
+                self.desktop.menu_action(MenuAction::SetSpeed(speed));
+            }
             ("quit", []) => return Ok(false),
             _ => return Err(format!("unknown script command {line:?}").into()),
         }
@@ -219,7 +253,7 @@ impl Session {
         }
     }
 
-    fn press(&mut self, key: Key, hold: usize) {
+    fn press(&mut self, key: (Key, u8), hold: usize) {
         self.desktop.input(key_event(key, true));
         self.ticks(hold);
         self.desktop.input(key_event(key, false));
@@ -273,9 +307,19 @@ fn button_bit(name: &str) -> Result<u8, Box<dyn Error>> {
     }
 }
 
-fn parse_key(name: &str) -> Result<Key, Box<dyn Error>> {
+/// Return the key and its XT make code. Modifiers have no `Key` and use only the scan code.
+fn parse_key(name: &str) -> Result<(Key, u8), Box<dyn Error>> {
     let lower = name.to_ascii_lowercase();
-    Ok(match lower.as_str() {
+    let modifier = match lower.as_str() {
+        "alt" => Some(0x38),
+        "ctrl" => Some(0x1d),
+        "shift" => Some(0x2a),
+        _ => None,
+    };
+    if let Some(scan) = modifier {
+        return Ok((Key::Other, scan));
+    }
+    let key = match lower.as_str() {
         "enter" => Key::Enter,
         "esc" | "escape" => Key::Escape,
         "bs" | "backspace" => Key::Backspace,
@@ -294,16 +338,17 @@ fn parse_key(name: &str) -> Result<Key, Box<dyn Error>> {
         _ if lower.len() > 1 && lower.starts_with('f') => Key::Function(lower[1..].parse()?),
         _ if lower.chars().count() == 1 => Key::Character(lower.chars().next().unwrap()),
         _ => return Err(format!("unknown key {name:?}").into()),
-    })
+    };
+    Ok((key, scan_code(key)))
 }
 
-fn key_event(key: Key, pressed: bool) -> Input {
+fn key_event((key, scan_code): (Key, u8), pressed: bool) -> Input {
     let text = match key {
         Key::Character(character) if pressed => Some(character.to_string()),
         _ => None,
     };
     Input {
-        scan_code: scan_code(key),
+        scan_code,
         key,
         pressed,
         text,
