@@ -4,6 +4,7 @@ use font8x8::{BASIC_FONTS, LATIN_FONTS, UnicodeFonts};
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::window::Window;
 
+use crate::font::TitleFont;
 use crate::{Frame, Input, Key};
 
 pub(crate) const BAR_HEIGHT: u32 = 36;
@@ -300,6 +301,37 @@ const MENU_BUTTON: Rect = Rect {
     w: 36,
     h: 26,
 };
+const CONTROL_WIDTH: u32 = 42;
+const CLOSE_HOVER: [u8; 4] = [192, 57, 66, 255];
+
+/// A window button drawn in the header when Dosa draws its own title bar.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Control {
+    Minimize,
+    Maximize,
+    Close,
+}
+
+/// What a title bar press at the current pointer position does.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum TitleHit {
+    Drag,
+    Control(Control),
+}
+
+fn control_rect(width: u32, control: Control) -> Rect {
+    let slot = match control {
+        Control::Close => 1,
+        Control::Maximize => 2,
+        Control::Minimize => 3,
+    };
+    Rect {
+        x: width.saturating_sub(CONTROL_WIDTH * slot),
+        y: 0,
+        w: CONTROL_WIDTH,
+        h: BAR_HEIGHT - 1,
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Menu {
@@ -309,12 +341,18 @@ pub(crate) struct Menu {
     point: Option<(u32, u32)>,
     mouse_down: bool,
     pixels: Vec<u8>,
+    title_font: Option<TitleFont>,
 }
 
 impl Menu {
     pub(crate) fn close(&mut self) {
         self.active = None;
         self.mouse_down = false;
+    }
+
+    /// Draw header text with this font instead of the built-in bitmap font.
+    pub(crate) fn set_title_font(&mut self, font: Option<TitleFont>) {
+        self.title_font = font;
     }
 
     pub(crate) fn leave(&mut self) {
@@ -324,6 +362,20 @@ impl Menu {
     pub(crate) fn move_pointer(&mut self, position: PhysicalPosition<f64>, scale: f64) {
         self.point = (position.x >= 0.0 && position.y >= 0.0)
             .then(|| ((position.x / scale) as u32, (position.y / scale) as u32));
+    }
+
+    /// Classify the pointer for a title bar drawn `width` logical pixels wide.
+    pub(crate) fn title_hit(&self, width: u32, state: &MenuState) -> Option<TitleHit> {
+        let point = self.point.filter(|&(_, y)| y < BAR_HEIGHT)?;
+        if self.active.is_some() || state.enabled && MENU_BUTTON.contains(point) {
+            return None;
+        }
+        Some(
+            [Control::Minimize, Control::Maximize, Control::Close]
+                .into_iter()
+                .find(|&control| control_rect(width, control).contains(point))
+                .map_or(TitleHit::Drag, TitleHit::Control),
+        )
     }
 
     pub(crate) fn blocks_pointer(&self) -> bool {
@@ -506,6 +558,7 @@ impl Menu {
         state: &MenuState,
         fullscreen: bool,
         header: bool,
+        controls: Option<bool>,
     ) -> Frame<'_> {
         let width = logical_width(size, scale);
         let drive = self.drive(state);
@@ -541,12 +594,24 @@ impl Menu {
             })
             .min((f64::from(size.height) / scale).floor() as u32)
             .max(1);
-        self.pixels.resize(width as usize * height as usize * 4, 0);
+        // Paint at device resolution so system font text stays sharp on scaled displays.
+        let device_width = size.width.max(1);
+        let device_height =
+            ((f64::from(height) * scale).round() as u32).clamp(1, size.height.max(1));
+        self.pixels
+            .resize(device_width as usize * device_height as usize * 4, 0);
         self.pixels.fill(0);
         let mut canvas = Canvas {
-            width,
-            height,
+            width: device_width,
+            height: device_height,
+            scale,
             pixels: &mut self.pixels,
+        };
+        let font = self.title_font.as_ref();
+        let text_right = if controls.is_some() {
+            width.saturating_sub(3 * CONTROL_WIDTH + 8)
+        } else {
+            width
         };
         if header {
             canvas.fill(
@@ -567,35 +632,35 @@ impl Menu {
                 },
                 RULE,
             );
-            if panel.is_some() || self.point.is_some_and(|point| MENU_BUTTON.contains(point)) {
-                canvas.fill(MENU_BUTTON, ACTIVE);
-            }
-            for y in [11, 17, 23] {
-                canvas.fill(
-                    Rect {
-                        x: 17,
-                        y,
-                        w: 16,
-                        h: 2,
-                    },
-                    TEXT,
-                );
-            }
-            let settings = format!(
-                "{}: | {} | {}{}{}{}",
-                state.active_drive,
-                cpu_label(state.cpu),
-                speed_label(state.speed),
-                if state.paused { " | Paused" } else { "" },
-                if state.muted { " | Muted" } else { "" },
-                if state.recording { " | REC" } else { "" },
-            );
-            let (title, color) = if state.status.is_empty() {
-                (&settings, MUTED)
+            if state.enabled {
+                if panel.is_some() || self.point.is_some_and(|point| MENU_BUTTON.contains(point)) {
+                    canvas.fill(MENU_BUTTON, ACTIVE);
+                }
+                for y in [11, 17, 23] {
+                    canvas.fill(
+                        Rect {
+                            x: 17,
+                            y,
+                            w: 16,
+                            h: 2,
+                        },
+                        TEXT,
+                    );
+                }
+                let settings = settings_label(state);
+                let (title, color) = if state.status.is_empty() {
+                    (&settings, MUTED)
+                } else {
+                    (&state.status, ACCENT)
+                };
+                canvas.label(55, title, color, text_right, font);
             } else {
-                (&state.status, ACCENT)
-            };
-            canvas.text(55, 12, title, color);
+                canvas.label(14, "Dosa", MUTED, text_right, font);
+            }
+            if let Some(maximized) = controls {
+                let hover = self.point.filter(|_| self.active.is_none());
+                paint_controls(&mut canvas, width, maximized, hover);
+            }
         }
         if !state.inspection.is_empty() {
             canvas.fill(
@@ -699,11 +764,86 @@ impl Menu {
             }
         }
         Frame {
-            width,
-            height,
+            width: device_width,
+            height: device_height,
             rgba: &self.pixels,
         }
     }
+}
+
+fn paint_controls(canvas: &mut Canvas<'_>, width: u32, maximized: bool, hover: Option<(u32, u32)>) {
+    for control in [Control::Minimize, Control::Maximize, Control::Close] {
+        let rect = control_rect(width, control);
+        if hover.is_some_and(|point| rect.contains(point)) {
+            let hover = if control == Control::Close {
+                CLOSE_HOVER
+            } else {
+                ACTIVE
+            };
+            canvas.fill(rect, hover);
+        }
+        let (x, y) = (rect.x + rect.w / 2 - 5, BAR_HEIGHT / 2 - 5);
+        let line = |canvas: &mut Canvas<'_>, x, y, w, h| canvas.fill(Rect { x, y, w, h }, TEXT);
+        match control {
+            Control::Minimize => line(canvas, x, y + 9, 10, 1),
+            Control::Maximize if maximized => {
+                outline(canvas, x, y + 2, 8);
+                line(canvas, x + 2, y, 8, 1);
+                line(canvas, x + 9, y, 1, 8);
+            }
+            Control::Maximize => outline(canvas, x, y, 10),
+            Control::Close => {
+                for i in 0..10 {
+                    line(canvas, x + i, y + i, 1, 1);
+                    line(canvas, x + 9 - i, y + i, 1, 1);
+                }
+            }
+        }
+    }
+}
+
+fn outline(canvas: &mut Canvas<'_>, x: u32, y: u32, size: u32) {
+    for rect in [
+        Rect {
+            x,
+            y,
+            w: size,
+            h: 1,
+        },
+        Rect {
+            x,
+            y: y + size - 1,
+            w: size,
+            h: 1,
+        },
+        Rect {
+            x,
+            y,
+            w: 1,
+            h: size,
+        },
+        Rect {
+            x: x + size - 1,
+            y,
+            w: 1,
+            h: size,
+        },
+    ] {
+        canvas.fill(rect, TEXT);
+    }
+}
+
+/// The drive, CPU, speed, and guest flags shown beside the menu button.
+pub(crate) fn settings_label(state: &MenuState) -> String {
+    format!(
+        "{}: | {} | {}{}{}{}",
+        state.active_drive,
+        cpu_label(state.cpu),
+        speed_label(state.speed),
+        if state.paused { " | Paused" } else { "" },
+        if state.muted { " | Muted" } else { "" },
+        if state.recording { " | REC" } else { "" },
+    )
 }
 
 pub(crate) fn logical_width(size: PhysicalSize<u32>, scale: f64) -> u32 {
@@ -1123,26 +1263,62 @@ pub(crate) fn pick_path(window: &Window, kind: MountKind) -> Option<PathBuf> {
     }
 }
 
+/// Device pixels drawn with logical coordinates.
 struct Canvas<'a> {
     width: u32,
     height: u32,
+    scale: f64,
     pixels: &'a mut [u8],
 }
 
 impl Canvas<'_> {
+    fn device(&self, logical: u32) -> u32 {
+        (f64::from(logical) * self.scale).round() as u32
+    }
+
     fn fill(&mut self, rect: Rect, color: [u8; 4]) {
-        if rect.x >= self.width {
-            return;
-        }
-        let right = (rect.x + rect.w).min(self.width);
-        for y in rect.y..(rect.y + rect.h).min(self.height) {
+        let left = self.device(rect.x).min(self.width);
+        let right = self.device(rect.x + rect.w).min(self.width);
+        let bottom = self.device(rect.y + rect.h).min(self.height);
+        for y in self.device(rect.y)..bottom {
             let row = y as usize * self.width as usize;
-            let start = 4 * (row + rect.x as usize);
+            let start = 4 * (row + left as usize);
             let end = 4 * (row + right as usize);
             for pixel in self.pixels[start..end].as_chunks_mut::<4>().0 {
                 *pixel = color;
             }
         }
+    }
+
+    /// Header text, vertically centered in the bar and clipped at `right`.
+    fn label(&mut self, x: u32, text: &str, color: [u8; 4], right: u32, font: Option<&TitleFont>) {
+        let Some(font) = font else {
+            self.text(x, (BAR_HEIGHT - GLYPH_SIZE) / 2, text, color);
+            return;
+        };
+        let (width, height) = (self.width as i32, self.height as i32);
+        let scale = self.scale as f32;
+        font.draw(
+            text,
+            self.device(x) as f32,
+            self.device(BAR_HEIGHT) as f32 / 2.0,
+            self.device(right) as f32,
+            scale,
+            |x, y, coverage| {
+                if !(0..width).contains(&x) || !(0..height).contains(&y) {
+                    return;
+                }
+                let index = 4 * (y as usize * width as usize + x as usize);
+                let pixel = &mut self.pixels[index..index + 4];
+                let coverage = coverage.clamp(0.0, 1.0);
+                for channel in 0..3 {
+                    let blended = f32::from(pixel[channel]) * (1.0 - coverage)
+                        + f32::from(color[channel]) * coverage;
+                    pixel[channel] = blended.round() as u8;
+                }
+                pixel[3] = pixel[3].max((coverage * 255.0).round() as u8);
+            },
+        );
     }
 
     fn text(&mut self, mut x: u32, y: u32, contents: &str, color: [u8; 4]) {
@@ -1421,12 +1597,63 @@ mod tests {
             menu.key(&input(Key::Function(10), false), &state, false, true),
             (true, Some(Command::App(MenuAction::StepInstruction)))
         );
-        let frame = menu.paint(PhysicalSize::new(800, 500), 1.0, &state, false, true);
+        let frame = menu.paint(PhysicalSize::new(800, 500), 1.0, &state, false, true, None);
         assert!(frame.height > BAR_HEIGHT);
         assert_eq!(&frame.rgba[(800 * BAR_HEIGHT as usize) * 4..][..4], &PANEL);
-        let frame = menu.paint(PhysicalSize::new(800, 500), 1.0, &state, false, false);
+        let frame = menu.paint(PhysicalSize::new(800, 500), 1.0, &state, false, false, None);
         assert_eq!(frame.height, 30);
         assert_eq!(&frame.rgba[..4], &PANEL);
+    }
+
+    #[test]
+    fn title_bar_hits_controls_and_drags_elsewhere() {
+        let mut menu = Menu::default();
+        let state = MenuState {
+            enabled: true,
+            ..Default::default()
+        };
+        let at = |menu: &mut Menu, x: f64, y: f64| {
+            menu.move_pointer(PhysicalPosition::new(x, y), 2.0);
+            menu.title_hit(800, &state)
+        };
+        assert_eq!(at(&mut menu, 40.0, 30.0), None);
+        assert_eq!(at(&mut menu, 400.0, 30.0), Some(TitleHit::Drag));
+        assert_eq!(
+            at(&mut menu, 1590.0, 30.0),
+            Some(TitleHit::Control(Control::Close))
+        );
+        assert_eq!(
+            at(&mut menu, 1500.0, 30.0),
+            Some(TitleHit::Control(Control::Maximize))
+        );
+        assert_eq!(
+            at(&mut menu, 1420.0, 30.0),
+            Some(TitleHit::Control(Control::Minimize))
+        );
+        assert_eq!(at(&mut menu, 400.0, 80.0), None);
+        menu.open_root();
+        assert_eq!(at(&mut menu, 400.0, 30.0), None);
+    }
+
+    #[test]
+    fn title_bar_controls_paint_with_close_hover() {
+        let mut menu = Menu::default();
+        let state = MenuState {
+            enabled: true,
+            ..Default::default()
+        };
+        menu.move_pointer(PhysicalPosition::new(790.0, 2.0), 1.0);
+        let frame = menu.paint(
+            PhysicalSize::new(800, 500),
+            1.0,
+            &state,
+            false,
+            true,
+            Some(false),
+        );
+        assert_eq!(&frame.rgba[(800 * 2 + 790) * 4..][..4], &CLOSE_HOVER);
+        let frame = menu.paint(PhysicalSize::new(800, 500), 1.0, &state, false, true, None);
+        assert_eq!(&frame.rgba[(800 * 2 + 790) * 4..][..4], &NAVY);
     }
 
     #[test]
@@ -1437,11 +1664,11 @@ mod tests {
         assert_eq!(menu.mouse(true, true, &state, false), (true, None));
         assert_eq!(menu.mouse(false, true, &state, false), (true, None));
         assert!(menu.blocks_pointer());
-        let frame = menu.paint(PhysicalSize::new(800, 500), 2.0, &state, false, true);
-        assert_eq!(frame.width, 400);
-        let row = (Panel::Root.rows_top() * frame.width) as usize;
-        assert_eq!(frame.rgba[4 * (row + 16) + 3], 255);
-        assert_eq!(frame.rgba[4 * (row + 380) + 3], 0);
+        let frame = menu.paint(PhysicalSize::new(800, 500), 2.0, &state, false, true, None);
+        assert_eq!(frame.width, 800);
+        let row = (Panel::Root.rows_top() * 2 * frame.width) as usize;
+        assert_eq!(frame.rgba[4 * (row + 32) + 3], 255);
+        assert_eq!(frame.rgba[4 * (row + 760) + 3], 0);
         menu.move_pointer(PhysicalPosition::new(24.0, 106.0), 2.0);
         assert_eq!(menu.mouse(true, true, &state, false), (true, None));
         assert_eq!(menu.mouse(false, true, &state, false), (true, None));

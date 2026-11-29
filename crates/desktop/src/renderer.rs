@@ -145,9 +145,8 @@ impl Renderer {
                 &frame,
                 srgb,
             )?;
-            (f64::from(frame.height) * window.scale_factor())
-                .round()
-                .clamp(1.0, f64::from(self.size.height)) as f32
+            // The overlay is painted at device resolution.
+            (frame.height as f32).clamp(1.0, self.size.height as f32)
         } else {
             0.0
         };

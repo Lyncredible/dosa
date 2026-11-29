@@ -27,7 +27,7 @@ The first milestone is a GPU-rendered DOS prompt that can mount host content and
 | [21 · AdLib FM audio](docs/tasks/21-adlib.md) | 19, 20 | Initial OPL2 emulation complete |
 | [22 · Sound Blaster digital audio](docs/tasks/22-sound-blaster.md) | 19, 21 | Initial 8-bit playback complete |
 | [23 · DOSBox family feature comparison](docs/tasks/23-dosbox-x-comparison.md) | 10, 15, 16 | Prioritized |
-| [24 · Desktop controls and appearance](docs/tasks/24-desktop-polish.md) | 03, 10, 23 | Reset, native Windows menu and caption, and icon implemented |
+| [24 · Desktop controls and appearance](docs/tasks/24-desktop-polish.md) | 03, 10, 23 | Reset, Windows caption menu, Linux title bar, and icon implemented |
 | [25 · MS-DOS 6.22 built-in command parity](docs/tasks/25-dos-command-parity.md) | 02, 04, 17 | Directory switches implemented. Command parity in progress |
 | [26 · Protected mode and DOS extenders](docs/tasks/26-protected-mode.md) | 01, 05, 16, 19 | 16-bit and 32-bit ring 0 transitions and interrupt gates implemented |
 | [27 · Guest save states](docs/tasks/27-save-states.md) | 01, 03, 04, 19 | Guest restore, redirected pipelines, numbered slots, and opt-in automatic checkpoints implemented |

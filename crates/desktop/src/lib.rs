@@ -4,13 +4,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
-use winit::window::{Fullscreen, Theme, Window, WindowId};
+use winit::window::{CursorIcon, Fullscreen, ResizeDirection, Theme, Window, WindowId};
 
 mod audio;
+mod font;
 #[cfg(windows)]
 mod gamepads;
 mod input;
@@ -29,6 +30,16 @@ pub use pointer::{PointerEvent, PointerMode};
 use renderer::Renderer;
 
 const FRAME_INTERVAL: Duration = Duration::from_nanos(1_000_000_000 / 60);
+/// Logical width of the invisible resize border around an undecorated window.
+const RESIZE_BORDER: f64 = 6.0;
+const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+
+/// Linux and BSD desktops get Dosa's header as the title bar, like the Windows caption menu.
+/// `DOSA_SYSTEM_DECORATIONS` keeps the window manager's title bar instead.
+fn draws_title_bar() -> bool {
+    cfg!(all(unix, not(target_os = "macos")))
+        && std::env::var_os("DOSA_SYSTEM_DECORATIONS").is_none()
+}
 
 /// An emulator controlled by the native desktop event loop.
 pub trait App {
@@ -114,6 +125,11 @@ pub fn run(app: impl App + 'static) -> Result<(), Box<dyn Error>> {
         #[cfg(windows)]
         native_menu: None,
         menu_keys: HashSet::new(),
+        title_bar: draws_title_bar(),
+        title: String::new(),
+        cursor: None,
+        cursor_icon: CursorIcon::Default,
+        last_title_press: None,
         error: None,
         audio: None,
         audio_attempted: false,
@@ -141,6 +157,12 @@ struct Desktop<A> {
     #[cfg(windows)]
     native_menu: Option<native_menu::NativeMenu>,
     menu_keys: HashSet<PhysicalKey>,
+    /// Dosa draws the title bar and window controls itself.
+    title_bar: bool,
+    title: String,
+    cursor: Option<PhysicalPosition<f64>>,
+    cursor_icon: CursorIcon,
+    last_title_press: Option<Instant>,
     error: Option<Box<dyn Error>>,
 }
 
@@ -156,6 +178,7 @@ impl<A: App> Desktop<A> {
                         .with_theme(Some(Theme::Dark))
                         .with_inner_size(LogicalSize::new(928, 624))
                         .with_min_inner_size(LogicalSize::new(384, 360))
+                        .with_decorations(!self.title_bar)
                         .with_visible(false),
                 )?,
             ),
@@ -164,6 +187,9 @@ impl<A: App> Desktop<A> {
         if self.native_menu.is_none() {
             self.native_menu = native_menu::NativeMenu::new(Arc::clone(&window)).ok();
             self.sync_native_menu(&window);
+        }
+        if self.title_bar && self.window.is_none() {
+            self.menu.set_title_font(font::TitleFont::system());
         }
         self.renderer = Some(pollster::block_on(Renderer::new(
             Arc::clone(&window),
@@ -300,8 +326,115 @@ impl<A: App> Desktop<A> {
         }
     }
 
+    /// The title bar is drawn by Dosa and visible in this window state.
+    fn shows_title_bar(&self, window: &Window) -> bool {
+        self.title_bar && window.fullscreen().is_none()
+    }
+
+    /// The edge or corner under the pointer of an undecorated, restored window.
+    fn resize_edge(&self, window: &Window) -> Option<ResizeDirection> {
+        if !self.shows_title_bar(window) || window.is_maximized() {
+            return None;
+        }
+        let position = self.cursor?;
+        let size = window.inner_size();
+        let border = RESIZE_BORDER * window.scale_factor();
+        let left = position.x < border;
+        let right = position.x >= f64::from(size.width) - border;
+        let top = position.y < border;
+        let bottom = position.y >= f64::from(size.height) - border;
+        Some(match (left, right, top, bottom) {
+            (true, _, true, _) => ResizeDirection::NorthWest,
+            (_, true, true, _) => ResizeDirection::NorthEast,
+            (true, _, _, true) => ResizeDirection::SouthWest,
+            (_, true, _, true) => ResizeDirection::SouthEast,
+            (true, ..) => ResizeDirection::West,
+            (_, true, ..) => ResizeDirection::East,
+            (_, _, true, _) => ResizeDirection::North,
+            (_, _, _, true) => ResizeDirection::South,
+            _ => return None,
+        })
+    }
+
+    fn sync_cursor_icon(&mut self, window: &Window) {
+        let icon = self
+            .resize_edge(window)
+            .map_or(CursorIcon::Default, CursorIcon::from);
+        if icon != self.cursor_icon {
+            window.set_cursor(icon);
+            self.cursor_icon = icon;
+        }
+    }
+
+    /// Handle a press on Dosa's title bar or resize border. Returns whether it was consumed.
+    fn title_bar_press(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        window: &Window,
+        button: MouseButton,
+    ) -> bool {
+        if !self.shows_title_bar(window) {
+            return false;
+        }
+        if button == MouseButton::Left
+            && let Some(direction) = self.resize_edge(window)
+        {
+            let _ = window.drag_resize_window(direction);
+            return true;
+        }
+        let width = menu::logical_width(window.inner_size(), window.scale_factor());
+        let Some(hit) = self.menu.title_hit(width, &self.app.menu()) else {
+            return false;
+        };
+        match (hit, button) {
+            (menu::TitleHit::Control(control), MouseButton::Left) => match control {
+                menu::Control::Minimize => window.set_minimized(true),
+                menu::Control::Maximize => window.set_maximized(!window.is_maximized()),
+                menu::Control::Close => {
+                    self.sync_pointer(window, true);
+                    event_loop.exit();
+                }
+            },
+            (menu::TitleHit::Drag, MouseButton::Left) => {
+                let now = Instant::now();
+                if self
+                    .last_title_press
+                    .take()
+                    .is_some_and(|last| now.duration_since(last) < DOUBLE_CLICK)
+                {
+                    window.set_maximized(!window.is_maximized());
+                } else {
+                    self.last_title_press = Some(now);
+                    let _ = window.drag_window();
+                }
+            }
+            (menu::TitleHit::Drag, MouseButton::Right) => {
+                if let Some(position) = self.cursor {
+                    window.show_window_menu(position);
+                }
+            }
+            _ => {}
+        }
+        true
+    }
+
+    /// Mirror the status into the window title for task switchers and docks.
+    fn sync_title(&mut self, window: &Window) {
+        let state = self.app.menu();
+        let title = if state.enabled {
+            format!("Dosa — {}", menu::settings_label(&state))
+        } else {
+            String::from("Dosa")
+        };
+        if self.title != title {
+            window.set_title(&title);
+            self.title = title;
+        }
+    }
+
     fn sync_pointer(&mut self, window: &Window, blocked: bool) {
         let blocked = blocked
+            || self.resize_edge(window).is_some()
             || self.uses_compact_menu(window)
                 && self.menu.blocks_pointer()
                 && self.app.menu().enabled;
@@ -444,14 +577,23 @@ impl<A: App> ApplicationHandler for Desktop<A> {
             WindowEvent::CursorMoved { position, .. } => {
                 self.menu.move_pointer(position, window.scale_factor());
                 self.pointer.set_position(Some(position));
+                self.cursor = Some(position);
+                self.sync_cursor_icon(&window);
                 window.request_redraw();
             }
             WindowEvent::CursorLeft { .. } => {
+                self.cursor = None;
+                self.sync_cursor_icon(&window);
                 self.menu.leave();
                 self.pointer.set_position(None);
                 window.request_redraw();
             }
             WindowEvent::MouseInput { state, button, .. } => {
+                if state.is_pressed() && self.title_bar_press(event_loop, &window, button) {
+                    self.sync_pointer(&window, true);
+                    window.request_redraw();
+                    return;
+                }
                 let menu_state = self.app.menu();
                 let (handled, command) = if menu_state.enabled && self.uses_compact_menu(&window) {
                     self.menu.mouse(
@@ -485,9 +627,10 @@ impl<A: App> ApplicationHandler for Desktop<A> {
             }
             WindowEvent::RedrawRequested => {
                 let compact = self.uses_compact_menu(&window);
+                let controls = self.shows_title_bar(&window).then(|| window.is_maximized());
                 if let Some(renderer) = &mut self.renderer {
                     let state = self.app.menu();
-                    let header = state.enabled && compact;
+                    let header = (state.enabled || controls.is_some()) && compact;
                     let overlay =
                         (header || state.enabled && !state.inspection.is_empty()).then(|| {
                             self.menu.paint(
@@ -496,6 +639,7 @@ impl<A: App> ApplicationHandler for Desktop<A> {
                                 &state,
                                 window.fullscreen().is_some(),
                                 header,
+                                controls,
                             )
                         });
                     if let Err(error) = renderer.draw(
@@ -568,6 +712,9 @@ impl<A: App> ApplicationHandler for Desktop<A> {
             }
             #[cfg(windows)]
             self.sync_native_menu(&window);
+            if self.title_bar {
+                self.sync_title(&window);
+            }
             self.sync_pointer(&window, false);
             if self.app.should_exit() {
                 event_loop.exit();

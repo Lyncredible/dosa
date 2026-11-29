@@ -12,7 +12,7 @@ Run a DOS guest in the live desktop window, follow its visual response to input,
 ## How to get to it (user POV)
 
 - Launch Dosa with a mounted source, or select a ZIP under **Drives**, type the program name at the DOS prompt, and press Enter.
-- On Windows, use **Dosa ▾** or right-click the title bar to open the emulator menu. At the DOS prompt, F10 opens the menu. In fullscreen or on other platforms, use the menu button in the upper left.
+- On Windows, use **Dosa ▾** or right-click the title bar to open the emulator menu. At the DOS prompt, F10 opens the menu. On Linux, Dosa draws the title bar: use its menu button, and drag, double-click, or use the window buttons there. In fullscreen, use the menu button in the upper left.
 
 ## Driving it with Cargo and PowerShell
 

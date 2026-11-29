@@ -578,6 +578,7 @@ dependencies = [
 name = "dosa-desktop"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "cpal",
  "font8x8",
  "png",
