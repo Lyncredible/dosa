@@ -18,4 +18,4 @@ Run each check on the current main revision on both platforms.
 - Save and restore guest state during gameplay.
 - Leave the game through its menu, return to the DOS prompt, and close the Dosa window normally.
 
-Record the revision, platform, GPU backend, and the result of each check. Keep detailed evidence local. Use generated fixtures when adding regression coverage for emulator failures. The Windows master closes both issues and signals the workers to stop through GitHub after both platforms pass.
+Both platforms passed every check. Windows was checked on 56cb439 and a2a6cf2, and Linux on 82488e1 with the title bar from a2a6cf2 driven natively. Detailed evidence is local. Issues #162 and #163 are closed, and the workers were signaled to stop.
