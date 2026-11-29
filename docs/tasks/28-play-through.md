@@ -5,7 +5,7 @@ Acceptance covers the emulator features the supplied workload exercises. Finishi
 | Platform | Owner | Coordination | Status |
 | --- | --- | --- | --- |
 | Windows | Windows worker | [Issue #163](https://github.com/Lyncredible/dosa/issues/163) | Verified intro, mouse-driven menus, in-game prompt, opening-stage combat and scoring, defeat cinematic and high-score screen, level selector to a later stage, mid-stage save and restore, and return to DOS from the game menu in the Direct3D 12 event loop. Native desktop launch, picker, host input, and window close pending. |
-| Linux | Linux worker | [Issue #162](https://github.com/Lyncredible/dosa/issues/162) | Verified readme viewer, title, mouse-driven menus, side selection, in-game prompt, opening-stage gameplay, level selector to the final stage, special actions, and mid-stage save and restore through scripted input on Ubuntu. Generated GPU smoke passed on native Wayland with Vulkan. Return to DOS, native desktop launch, picker, host input, and window close pending. |
+| Linux | Linux worker | [Issue #162](https://github.com/Lyncredible/dosa/issues/162) | On Ubuntu 26.04 with GNOME Wayland and Vulkan: baseline, generated desktop smoke, and the caller-supplied archive desktop smoke passed. Scripted input verified the readme viewer, title, mouse-driven menus, side selection, in-game prompt, gameplay with movement, firing, and scoring, the level selector to the final stage, special actions, mid-stage save and restore, and leaving through the game menu to the DOS prompt. The native window opened under XWayland and closed normally. Picker, physical keyboard and mouse, and seamless pointer checks need a person at the desktop, because injected host input does not reach the window. |
 
 ## Required checks
 
